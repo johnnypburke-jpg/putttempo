@@ -19,18 +19,27 @@ A standalone Wear OS 3+ (API 30+) putting metronome built with Kotlin and Jetpac
 - **Accelerometer Stroke Detection (`SNS`)**:
   - Orientation-independent 3-axis linear acceleration analyzer (works on either wrist, left- or right-handed)
   - Hold still at address until `STROKE READY` appears, make your stroke, and read your actual ratio and BPM (`LAST 2.0:1 (90)`) color-coded against your target ratio
+- **Wind & Plays-Like Caddie Glance (`WIND`)**:
+  - Tap the **WIND** pill from PuttTempo to switch to the live compass + weather caddie
+  - Pulls local wind speed, gusts, direction, temperature, and elevation from **Open-Meteo** (free, no API key required) using watch GPS, with offline caching of the last reading
+  - Point your wrist down the fairway for a live relative wind arrow (`HURT L→R`, `HELPING`, `CROSS R→L`), spin the crown to dial your target yardage, and read instant **Plays Like** distance + **Lateral Aim** offset
+  - Tap **LOCK AIM** to freeze your target bearing so you can lower your wrist and read it cleanly; toggle between Imperial (`YDS / mph / °F / ft`) and Metric (`M / km/h / °C / m`) in-app
 - **On-Green Ergonomics**: High-contrast dark UI, color-coded beat ring (Cyan = Start, Amber = Transition, Green = Impact), automatic preference saving, and wake-lock while active
 
 ## Project Structure
 
-- `app/src/main/java/com/example/putttempo/MainActivity.kt` — Wear OS Compose UI, crown input, wake-lock, sensor lifecycle, Tile auto-start
+- `app/src/main/java/com/example/putttempo/MainActivity.kt` — Wear OS Compose UI, PuttTempo ↔ Wind Caddie navigation, crown input, wake-lock, sensor lifecycle, Tile auto-start
 - `app/src/main/java/com/example/putttempo/TempoEngine.kt` — Drift-free metronome scheduler, synthesized PCM `AudioTrack` tones, differentiated haptics
 - `app/src/main/java/com/example/putttempo/TempoModels.kt` — Presets, enums, and pure timing math
-- `app/src/main/java/com/example/putttempo/TempoPreferences.kt` — SharedPreferences persistence + Wear OS Tile update trigger
+- `app/src/main/java/com/example/putttempo/TempoPreferences.kt` — SharedPreferences persistence (tempo, wind settings, cached weather) + Wear OS Tile update trigger
 - `app/src/main/java/com/example/putttempo/sensor/StrokeAnalyzer.kt` — Orientation-independent putting stroke state machine
 - `app/src/main/java/com/example/putttempo/sensor/StrokeDetector.kt` — Android `SensorManager` wrapper (`TYPE_LINEAR_ACCELERATION` with `TYPE_ACCELEROMETER` fallback)
 - `app/src/main/java/com/example/putttempo/tile/PuttTempoTileService.kt` — Wear OS Tile with one-tap auto-start
-- `app/src/test/java/com/example/putttempo/` — Unit tests for timing math and stroke detection
+- `app/src/main/java/com/example/putttempo/wind/WindModels.kt` & `WindCalculator.kt` — Golf wind vector, Plays-Like distance (wind + temp + altitude), and lateral drift math
+- `app/src/main/java/com/example/putttempo/wind/OpenMeteoClient.kt` — Zero-dependency Open-Meteo weather & elevation client
+- `app/src/main/java/com/example/putttempo/wind/CompassTracker.kt` & `WatchLocationProvider.kt` — Tilt-compensated watch compass and `LocationManager` GPS provider
+- `app/src/main/java/com/example/putttempo/wind/WindCaddieScreen.kt` — Wear OS Compose Wind & Plays-Like Caddie UI
+- `app/src/test/java/com/example/putttempo/` — Unit tests for timing math, stroke detection, wind ballistics, and Open-Meteo parsing
 
 ## Building & Installing on Your Watch
 

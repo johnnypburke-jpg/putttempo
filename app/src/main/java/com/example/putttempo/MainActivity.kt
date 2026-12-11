@@ -1,10 +1,12 @@
 package com.example.putttempo
 
+import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,44 +51,108 @@ import androidx.wear.compose.material.Text
 import com.example.putttempo.sensor.DetectorState
 import com.example.putttempo.sensor.StrokeDetector
 import com.example.putttempo.sensor.StrokeMeasurement
+import com.example.putttempo.wind.CompassTracker
+import com.example.putttempo.wind.WatchLocationProvider
+import com.example.putttempo.wind.WindCaddieScreen
 import java.util.Locale
 import kotlin.math.abs
 
 private enum class RotaryTarget { BPM, RATIO }
+private enum class AppScreen { PUTT, WIND }
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var engine: TempoEngine
     private lateinit var prefs: TempoPreferences
     private lateinit var strokeDetector: StrokeDetector
+    private lateinit var compassTracker: CompassTracker
+    private lateinit var locationProvider: WatchLocationProvider
 
     // Incremented whenever a Tile launch requests auto-start
     private var autoStartSignal by mutableIntStateOf(0)
+    private var activeScreen by mutableStateOf(AppScreen.PUTT)
+    private var hasLocationPermission by mutableStateOf(false)
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasLocationPermission = locationProvider.hasLocationPermission()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         engine = TempoEngine(this)
         prefs = TempoPreferences(this)
         strokeDetector = StrokeDetector(this)
+        compassTracker = CompassTracker(this)
+        locationProvider = WatchLocationProvider(this)
+        hasLocationPermission = locationProvider.hasLocationPermission()
 
         if (intent?.getBooleanExtra(EXTRA_AUTO_START, false) == true) {
+            activeScreen = AppScreen.PUTT
             autoStartSignal++
         }
 
         setContent {
-            PuttTempoApp(
-                engine = engine,
-                prefs = prefs,
-                strokeDetector = strokeDetector,
-                autoStartSignal = autoStartSignal,
-                onKeepScreenOn = { keepOn ->
-                    if (keepOn) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    }
+            var windSettings by remember { mutableStateOf(prefs.loadWindSettings()) }
+            var cachedWeather by remember { mutableStateOf(prefs.loadCachedWeather()) }
+
+            when (activeScreen) {
+                AppScreen.PUTT -> {
+                    PuttTempoApp(
+                        engine = engine,
+                        prefs = prefs,
+                        strokeDetector = strokeDetector,
+                        autoStartSignal = autoStartSignal,
+                        onKeepScreenOn = { keepOn ->
+                            if (keepOn) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                        },
+                        onOpenWindCaddie = {
+                            hasLocationPermission = locationProvider.hasLocationPermission()
+                            activeScreen = AppScreen.WIND
+                        }
+                    )
                 }
-            )
+
+                AppScreen.WIND -> {
+                    WindCaddieScreen(
+                        settings = windSettings,
+                        cachedWeather = cachedWeather,
+                        compassTracker = compassTracker,
+                        locationProvider = locationProvider,
+                        hasLocationPermission = hasLocationPermission,
+                        onRequestLocationPermission = {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        },
+                        onSettingsChanged = { updated ->
+                            windSettings = updated
+                            prefs.saveWindSettings(updated)
+                        },
+                        onWeatherUpdated = { snapshot ->
+                            cachedWeather = snapshot
+                            prefs.saveCachedWeather(snapshot)
+                        },
+                        onDetentHaptic = { engine.vibrateDetent() },
+                        onSwitchToPutt = { activeScreen = AppScreen.PUTT }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::locationProvider.isInitialized) {
+            hasLocationPermission = locationProvider.hasLocationPermission()
         }
     }
 
@@ -94,6 +160,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
+            activeScreen = AppScreen.PUTT
             autoStartSignal++
         }
     }
@@ -101,6 +168,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         strokeDetector.stop()
+        compassTracker.stop()
         engine.release()
     }
 
@@ -115,7 +183,8 @@ private fun PuttTempoApp(
     prefs: TempoPreferences,
     strokeDetector: StrokeDetector,
     autoStartSignal: Int,
-    onKeepScreenOn: (Boolean) -> Unit
+    onKeepScreenOn: (Boolean) -> Unit,
+    onOpenWindCaddie: () -> Unit
 ) {
     var settings by remember { mutableStateOf(prefs.load()) }
     var isRunning by remember { mutableStateOf(false) }
@@ -292,6 +361,19 @@ private fun PuttTempoApp(
                             }
                         )
                     }
+                    PillToggle(
+                        label = "WIND",
+                        active = true,
+                        onClick = {
+                            if (isRunning) {
+                                engine.stop()
+                                isRunning = false
+                                beatPhase = BeatPhase.IDLE
+                                onKeepScreenOn(false)
+                            }
+                            onOpenWindCaddie()
+                        }
+                    )
                 }
 
                 // Middle: BPM Control (tap center to aim crown at BPM)
