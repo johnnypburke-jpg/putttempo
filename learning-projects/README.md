@@ -7,6 +7,7 @@ Unified offline-first iPad PWA for all three tracks (**First Grade(ish)**, **Kin
 - `manifest.json`, `sw.js`, `icon.svg` — Offline PWA shell for Safari **Add to Home Screen** + iPadOS **Guided Access**
 - `apps/first-grade/index.html`, `apps/kindergarten/index.html`, `apps/three/index.html` — Self-contained single-file lesson apps (pre-seeded with Dec 18 results, IndexedDB + localStorage + Drive sync, Quick Score for hands-on blocks, End early, sibling prep strip, print CSS)
 - `drive-sync/Code.gs` & `drive-sync/SETUP.md` — Google Apps Script to sync results to `Progress & Checkpoint Tracker` and back up JSON to Google Drive
+- `drive-sync/LIVE-SYNC-SETUP.md` — 2-minute Firebase RTDB setup for 3-screen live control (`?role=parent` on Phone, `?role=kid` on iPad, `?role=tv` on Google TV 4K)
 - `curriculum/` & `progress/` — Source-of-truth v2 plans, decisions log, and exported results
 
 ## Hosting on GitHub Pages (free HTTPS for iPad PWA)

@@ -216,9 +216,34 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .qbtn.pass{border-color:var(--gold);color:var(--ans)}
 .tools-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .tool-btn{min-height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--kid);color:var(--ink);font-size:15px;font-weight:600}
+/* 3-role live classroom modes: parent (phone), kid (iPad), tv (Google TV 4K) */
+.role-pill{font-size:13px;font-weight:700;padding:4px 10px;border-radius:10px;background:var(--strip);color:var(--ans);display:inline-flex;align-items:center;gap:6px}
+.role-pill.live::before{content:'';width:8px;height:8px;border-radius:50%;background:#2E9E5B;display:inline-block}
+.role-pill.off::before{content:'';width:8px;height:8px;border-radius:50%;background:#E8B21A;display:inline-block}
+.track-sw{display:flex;gap:4px}
+.track-sw a{min-height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--kid);color:var(--ink);font-size:14px;font-weight:700;text-decoration:none;display:inline-flex;align-items:center}
+.track-sw a.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+body.role-kid #app,body.role-tv #app{padding:0!important}
+body.role-kid .top,body.role-kid .strip,body.role-tv .top,body.role-tv .strip{display:none!important}
+body.role-kid .kid,body.role-tv .kid{border:0;border-radius:0;height:100%}
+body.role-tv .kid{pointer-events:none}
+body.role-tv .mini,body.role-tv .palette,body.role-tv .kbtn{display:none!important}
+.live-badge{position:fixed;bottom:10px;right:12px;z-index:20;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:rgba(30,36,48,.78);color:#F2F4F7;pointer-events:none;opacity:.7}
+.live-badge.ok{opacity:0;transition:opacity 1.5s ease 2s}
+body.role-parent .kid{display:none!important}
+body.role-parent .strip{flex:1;margin-top:0;border-radius:20px;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));justify-content:space-between;overflow:auto}
+body.role-parent .sbody{flex:1;gap:12px;padding:6px 0}
+body.role-parent .cue{font-size:19px;line-height:1.45}
+body.role-parent .ans{font-size:23px}
+body.role-parent .sb>button{min-height:70px;font-size:19px}
+body.role-parent .marks button{min-height:70px;min-width:96px;font-size:17px;font-weight:700}
+.p-preview{background:#121722;border:1px solid #323B4D;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.p-preview .pttl{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--strip-muted)}
+.p-preview .pval{font-size:22px;font-weight:700;color:#fff}
+.p-preview .pmeta{font-size:15px;color:var(--ans)}
 @media print{
   body{overflow:visible!important;background:#fff!important;color:#000!important}
-  .top,.strip,.row2,.tools-row,.hero,.savest{display:none!important}
+  .top,.strip,.row2,.tools-row,.hero,.savest,.live-badge{display:none!important}
   .view,.scroll{overflow:visible!important;height:auto!important;padding:0!important}
   .card,.pre{border:1px solid #ccc!important;box-shadow:none!important;break-inside:avoid}
 }
@@ -232,6 +257,28 @@ const SEED = {"L1":{"updatedAt":1797105045400,"lesson":1,"pos":{"i":0,"id":"h100
 const P='hl2-'+D.kid+'-';
 const SYNC_URL_KEY='hl2-drive-sync-url';
 const SYNC_Q_KEY='hl2-sync-queue';
+const RTDB_URL_KEY='hl2-rtdb-url';
+const ROOM_KEY='hl2-room-code';
+const ROLE_KEY='hl2-device-role';
+const TRACK_DIRS={fg:'first-grade',k:'kindergarten',y:'three'};
+const CLIENT_ID='c-'+Math.random().toString(36).slice(2,9);
+
+// Parse URL query params for role / rtdb / room so shareable links auto-configure iPad & Google TV
+const QP=new URLSearchParams(location.search);
+if(QP.get('rtdb')){try{localStorage.setItem(RTDB_URL_KEY,QP.get('rtdb').trim().replace(/\/+$/,''))}catch(e){}}
+if(QP.get('room')){try{localStorage.setItem(ROOM_KEY,QP.get('room').trim().replace(/[^a-zA-Z0-9_-]/g,''))}catch(e){}}
+const ROLE=(()=>{
+  const r=(QP.get('role')||'').toLowerCase();
+  if(['parent','kid','tv','solo'].includes(r)){try{localStorage.setItem(ROLE_KEY,r)}catch(e){}return r}
+  try{const s=localStorage.getItem(ROLE_KEY);if(['parent','kid','tv','solo'].includes(s))return s}catch(e){}
+  return 'solo';
+})();
+document.body.classList.add('role-'+ROLE);
+function roleQS(){return ROLE==='solo'?'':'?role='+ROLE}
+function rtdbUrl(){try{return (localStorage.getItem(RTDB_URL_KEY)||'').trim().replace(/\/+$/,'')}catch(e){return ''}}
+function roomCode(){try{return (localStorage.getItem(ROOM_KEY)||'').trim()}catch(e){return ''}}
+function liveEnabled(){return ROLE!=='solo'&&!!rtdbUrl()&&!!roomCode()}
+
 const LS={
   get(k,d){try{const v=localStorage.getItem(P+k);return v?JSON.parse(v):d}catch(e){return d}},
   set(k,v){try{localStorage.setItem(P+k,JSON.stringify(v))}catch(e){}}
@@ -286,7 +333,7 @@ function idbGetAll(){
 
 let dbState='local';
 const DBL={
-  local:'Saved on this iPad',
+  local:'Saved on this device',
   syncing:'Syncing to Drive…',
   ok:'Synced to Drive',
   queued:'Saved locally (sync queued)',
@@ -315,12 +362,14 @@ function persist(n){
   ST[n].updatedAt=Date.now();
   LS.set('L'+n,ST[n]);
   idbPut(n,ST[n]);
-  if(syncUrl()){
-    enqueueSync(n);
-    clearTimeout(syncTimers[n]);
-    syncTimers[n]=setTimeout(()=>flushDriveSync(n),1200);
-  }else{
-    setDb('local');
+  if(ROLE==='parent'||ROLE==='solo'){
+    if(syncUrl()){
+      enqueueSync(n);
+      clearTimeout(syncTimers[n]);
+      syncTimers[n]=setTimeout(()=>flushDriveSync(n),1200);
+    }else{
+      setDb('local');
+    }
   }
 }
 
@@ -362,7 +411,7 @@ async function flushDriveSync(onlyN){
   setDb(allOk?'ok':(navigator.onLine?'err':'queued'));
   return allOk;
 }
-window.addEventListener('online',()=>{if(syncUrl())flushDriveSync()});
+window.addEventListener('online',()=>{if(syncUrl()&&(ROLE==='parent'||ROLE==='solo'))flushDriveSync()});
 
 function buildExportObj(){
   const out={};
@@ -397,6 +446,201 @@ function importRecords(raw){
   return count;
 }
 
+// ---------- 3-Role Real-Time Sync (Firebase RTDB SSE + REST, zero external SDK)
+let liveStatus='off', liveES=null, livePoll=null, liveState={}, lastFlashAt=0, lastCheerAt=0, strokeTimer=null, padApi=null;
+function liveEndpoint(sub){return rtdbUrl()+'/rooms/'+encodeURIComponent(roomCode())+(sub||'/live')+'.json'}
+function setLiveStatus(st,msg){
+  liveStatus=st;
+  const p=document.getElementById('live-pill');
+  if(p){p.textContent=msg||(st==='ok'?'Live: '+ROLE:'Live: '+st);p.className='role-pill '+(st==='ok'?'live':'off')}
+  let b=document.getElementById('live-badge');
+  if(ROLE==='kid'||ROLE==='tv'){
+    if(!b){b=document.createElement('div');b.id='live-badge';document.body.append(b)}
+    b.className='live-badge'+(st==='ok'?' ok':'');
+    b.textContent=st==='ok'?(ROLE==='tv'?'TV 4K · Synced':'iPad · Synced'):(msg||'Connecting to room…');
+  }
+}
+
+function buildLiveUI(sc){
+  const n=cur.n, R=ST[n].recs;
+  const out={};
+  if(ui.it.k!=null)out.k=ui.it.k;
+  if(ui.scr.echo)out.echo=true;
+  if(ui.it.lad)out.lad=true;
+  if(ui.it.rev)out.rev=true;
+  if(ui.it.show)out.show=true;
+  if(ui.it.cut!=null)out.cut=ui.it.cut;
+  if(ui.scr.ways)out.ways=ui.scr.ways;
+  if(ui.it.p)out.p=ui.it.p;
+  if(sc.kind==='build'){const S=sc.id.startsWith('dict')?ui.it:ui.scr;if(S.slots)out.slots=S.slots}
+  if(sc.kind==='count'){out.c=ui.it.c||0;out.m=ui.it.m||{}}
+  if(sc.kind==='clap'){out.clap=ui.it.k||0}
+  if(sc.kind==='hundred'){out.cnt=cntGet(sc)}
+  if(sc.kind==='draw'&&sc.scribe){out.scribe=R['n:'+sc.id]||''}
+  if((sc.kind==='trace'||sc.kind==='draw')&&Array.isArray(ui.it.strokes)){
+    // Keep stroke payload compact (round to 3 decimals)
+    out.strokes=ui.it.strokes.slice(-40).map(s=>({c:s.c,p:s.p.map(([x,y])=>[+x.toFixed(3),+y.toFixed(3)])}));
+  }
+  if(ui.it.flashAt)out.flashAt=ui.it.flashAt;
+  if(ui.it.cheerAt){out.cheerAt=ui.it.cheerAt;out.cheerIdx=ui.it.cheerIdx;out.cheerOk=ui.it.cheerOk}
+  return out;
+}
+
+function pushLive(extraPatch){
+  if(!liveEnabled()||ROLE==='tv')return;
+  if(!cur)return;
+  const sc=curSc();
+  const payload={
+    track:D.kid,
+    lesson:cur.n,
+    screenId:sc.id,
+    item:cur.i,
+    sw:ST[cur.n].sw||{},
+    marks:ST[cur.n].recs[sc.id]||{},
+    ui:buildLiveUI(sc),
+    by:CLIENT_ID,
+    updatedAt:Date.now()
+  };
+  if(ROLE==='parent'&&TM[cur.n]){
+    const t=TM[cur.n];
+    payload.timer={b:t.b,total:t.total,left:t.left,run:t.run,at:Date.now()};
+  }
+  if(extraPatch)Object.assign(payload,extraPatch);
+  liveState=payload;
+  const method=(ROLE==='parent')?'PUT':'PATCH';
+  const body=(ROLE==='parent')?payload:{ui:payload.ui,by:CLIENT_ID,updatedAt:payload.updatedAt};
+  if(extraPatch&&extraPatch.kidMark)body.kidMark=extraPatch.kidMark;
+  fetch(liveEndpoint('/live'),{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>{});
+}
+
+function pushStrokesThrottled(){
+  if(!liveEnabled()||ROLE!=='kid')return;
+  if(strokeTimer)return;
+  strokeTimer=setTimeout(()=>{strokeTimer=null;pushLive()},120);
+}
+
+function applyRemoteState(data){
+  if(!isObj(data))return;
+  liveState=data;
+  if(data.by===CLIENT_ID)return;
+
+  // Auto-switch tracks on iPad & Google TV when parent switches tracks on Phone
+  if((ROLE==='kid'||ROLE==='tv')&&data.track&&data.track!==D.kid&&TRACK_DIRS[data.track]){
+    location.href='../'+TRACK_DIRS[data.track]+'/index.html?role='+ROLE+'#l'+(data.lesson||1)+'-go';
+    return;
+  }
+
+  // Parent receives live kid interactions (tiles, snap cut, sort/find quiet mark, strokes, 100s board)
+  if(ROLE==='parent'){
+    if(!cur||data.track!==D.kid||data.lesson!==cur.n)return;
+    const sc=curSc();
+    const u=data.ui||{};
+    if(data.kidMark&&data.kidMark.scId===sc.id&&data.kidMark.at>lastCheerAt){
+      lastCheerAt=data.kidMark.at;
+      store(data.kidMark.ok?1:0,data.kidMark.item);
+    }
+    if(sc.kind==='build'&&Array.isArray(u.slots)){const S=sc.id.startsWith('dict')?ui.it:ui.scr;S.slots=u.slots}
+    if(sc.kind==='snap'){if(u.cut!=null)ui.it.cut=u.cut;if(u.ways)ui.scr.ways=u.ways}
+    if(sc.kind==='count'){if(u.c!=null)ui.it.c=u.c;if(u.m)ui.it.m=u.m}
+    if(sc.kind==='clap'&&u.clap!=null){ui.it.k=u.clap}
+    if(sc.kind==='hundred'&&u.cnt){const R=ST[cur.n].recs;R['cnt:'+sc.id]=u.cnt;persist(cur.n)}
+    if((sc.kind==='trace'||sc.kind==='draw')&&Array.isArray(u.strokes)){ui.it.strokes=u.strokes}
+    drawLesson();
+    return;
+  }
+
+  // Kid (iPad) & TV (Google TV 4K) follow authoritative state
+  if(ROLE==='kid'||ROLE==='tv'){
+    const n=data.lesson||1;
+    if(!LES(n))return;
+    if(isObj(data.sw))ST[n].sw=Object.assign({},data.sw);
+    const scs=screensOf(n);
+    let s=scs.findIndex(x=>x.id===data.screenId);
+    if(s<0)s=0;
+    const i=Math.min(Math.max(0,(data.item|0)),nItems(scs[s])-1);
+    const screenChanged=!cur||cur.n!==n||cur.s!==s;
+    const itemChanged=screenChanged||cur.i!==i;
+    if(screenChanged)ui={scr:{},it:{}};
+    else if(itemChanged)ui.it={};
+    cur={n,s,i};view='go';
+
+    const sc=scs[s];
+    const u=data.ui||{};
+    if(isObj(data.marks))ST[n].recs[sc.id]=data.marks;
+    if(u.k!=null)ui.it.k=u.k;
+    if(u.echo!=null)ui.scr.echo=!!u.echo;
+    if(u.lad!=null)ui.it.lad=!!u.lad;
+    if(u.rev!=null)ui.it.rev=!!u.rev;
+    if(u.show!=null)ui.it.show=!!u.show;
+    if(u.cut!=null)ui.it.cut=u.cut;
+    if(u.ways)ui.scr.ways=u.ways;
+    if(u.p!=null)ui.it.p=u.p;
+    if(sc.kind==='build'&&Array.isArray(u.slots)){const S=sc.id.startsWith('dict')?ui.it:ui.scr;S.slots=u.slots}
+    if(sc.kind==='count'){if(u.c!=null)ui.it.c=u.c;if(u.m)ui.it.m=u.m}
+    if(sc.kind==='clap'&&u.clap!=null){ui.it.k=u.clap}
+    if(sc.kind==='hundred'&&u.cnt){ST[n].recs['cnt:'+sc.id]=u.cnt}
+    if(sc.kind==='draw'&&sc.scribe&&u.scribe!=null){ST[n].recs['n:'+sc.id]=u.scribe}
+    if((sc.kind==='trace'||sc.kind==='draw')&&Array.isArray(u.strokes)){ui.it.strokes=u.strokes}
+    if(data.timer&&sc.b!=null){
+      const elapsed=data.timer.run?(Date.now()-(data.timer.at||Date.now())):0;
+      TM[n]={b:data.timer.b,total:data.timer.total,left:Math.max(0,data.timer.left-elapsed),run:!!data.timer.run,last:Date.now()};
+    }
+
+    // Fast path: if only drawing strokes updated on TV, redraw canvas without rebuilding DOM
+    if(!itemChanged&&ROLE==='tv'&&(sc.kind==='trace'||sc.kind==='draw')&&padApi&&Array.isArray(u.strokes)){
+      padApi.redraw();
+      const o=document.getElementById('scribe-out');if(o&&u.scribe!=null)o.textContent=u.scribe;
+      return;
+    }
+
+    drawLesson();
+    wake();
+
+    // Trigger synchronized 2s dot flash on iPad + TV when Phone presses Flash
+    if(sc.kind==='dots'&&u.flashAt&&u.flashAt>lastFlashAt){
+      lastFlashAt=u.flashAt;
+      if(ui.it.triggerFlash)ui.it.triggerFlash();
+    }
+    // Trigger synchronized cheer animation on TV when kid taps a sort bin / shape on iPad
+    if((sc.kind==='sort'||sc.kind==='find')&&u.cheerAt&&u.cheerAt>lastCheerAt){
+      lastCheerAt=u.cheerAt;
+      const btns=kidEl&&kidEl.querySelectorAll('.bin,.shp');
+      if(btns&&btns[u.cheerIdx]){btns[u.cheerIdx].classList.add('cheer')}
+    }
+  }
+}
+
+function startLiveSync(){
+  if(!liveEnabled()){setLiveStatus('off','Live: Off');return}
+  if(liveES){try{liveES.close()}catch(e){}liveES=null}
+  setLiveStatus('wait','Connecting…');
+  const url=liveEndpoint('/live');
+  const applyPatch=(pathStr,val)=>{
+    if(pathStr==='/'||!pathStr){if(val)applyRemoteState(val);return}
+    const parts=pathStr.replace(/^\//,'').split('/');
+    let curObj=Object.assign({},liveState);
+    let ref=curObj;
+    for(let j=0;j<parts.length-1;j++){ref[parts[j]]=isObj(ref[parts[j]])?Object.assign({},ref[parts[j]]):{};ref=ref[parts[j]]}
+    ref[parts[parts.length-1]]=val;
+    applyRemoteState(curObj);
+  };
+  try{
+    const es=new EventSource(url);
+    liveES=es;
+    es.addEventListener('put',e=>{setLiveStatus('ok');try{const m=JSON.parse(e.data);applyPatch(m.path,m.data)}catch(_){}});
+    es.addEventListener('patch',e=>{setLiveStatus('ok');try{const m=JSON.parse(e.data);if(isObj(m.data)){for(const [k,v] of Object.entries(m.data))applyPatch((m.path==='/'?'':m.path)+'/'+k,v)}}catch(_){}});
+    es.onerror=()=>{
+      setLiveStatus('err','Reconnecting…');
+      // Fallback poll once in case a TV browser restricts SSE
+      fetch(url).then(r=>r.json()).then(d=>{if(d){setLiveStatus('ok');applyRemoteState(d)}}).catch(()=>{});
+    };
+  }catch(e){
+    setLiveStatus('err','Polling…');
+    if(!livePoll)livePoll=setInterval(()=>{fetch(url).then(r=>r.json()).then(d=>{if(d){setLiveStatus('ok');applyRemoteState(d)}}).catch(()=>{})},1500);
+  }
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&liveEnabled())startLiveSync()});
+
 // Initialize IndexedDB + one-time seed from Dec 18 export if local store is empty
 (async()=>{
   idb=await openIDB();
@@ -414,7 +658,6 @@ function importRecords(raw){
       idbPut(r.lesson,curS);
     }
   }
-  // Auto-seed Dec 18 exported results once if this track has never been seeded and has no marks
   const seeded=LS.get('seeded-2026-12-18',false);
   const anyLocal=D.lessons.some(L=>Object.keys(ST[L.num].recs||{}).length>0);
   if(!seeded&&!anyLocal&&typeof SEED==='object'&&SEED){
@@ -423,7 +666,8 @@ function importRecords(raw){
   }
   setDb(syncUrl()?(readQueue().some(x=>x.track===D.kid)?'queued':'ok'):'local');
   if(!cur)route();else if(view==='go')drawLesson();
-  if(syncUrl()&&readQueue().some(x=>x.track===D.kid))flushDriveSync();
+  if(syncUrl()&&(ROLE==='parent'||ROLE==='solo')&&readQueue().some(x=>x.track===D.kid))flushDriveSync();
+  startLiveSync();
 })();
 
 const HEARTS={the:[1,2],is:[1],a:[0],to:[1],said:[1,2],of:[0,1],was:[1,2],I:[]};
@@ -469,12 +713,16 @@ function route(){
   const h=location.hash.replace('#','');const m=h.match(/^l(\d+)(?:-(go|results))?$/);
   const n=m?+m[1]:0;
   if(m&&LES(n)){
-    if(m[2]==='go'){const scs=screensOf(n);const p=ST[n].pos||{};let s=scs.findIndex(x=>x.id===p.id);if(s<0)s=0;const i=Math.min(Math.max(0,p.i|0),nItems(scs[s])-1);cur={n,s,i};view='go';ui={scr:{},it:{}};drawLesson();wake();return}
+    if(m[2]==='go'){const scs=screensOf(n);const p=ST[n].pos||{};let s=scs.findIndex(x=>x.id===p.id);if(s<0)s=0;const i=Math.min(Math.max(0,p.i|0),nItems(scs[s])-1);cur={n,s,i};view='go';ui={scr:{},it:{}};drawLesson();wake();if(ROLE==='parent')pushLive();return}
     cur=null;view=m[2]==='results'?'results':'ready';view==='results'?drawResults(n):drawReady(n);return}
+  if((ROLE==='kid'||ROLE==='tv')&&!m){
+    const nextN=(D.lessons.find(L=>marksIn(L.num)<totalMarks(L.num)*0.6)||D.lessons[NL-1]).num;
+    cur={n:nextN,s:0,i:0};view='go';ui={scr:{},it:{}};drawLesson();wake();return;
+  }
   cur=null;view='list';drawList()}
 window.addEventListener('hashchange',route);
 function nav(h){if(location.hash!=='#'+h)location.hash='#'+h;else route()}
-function go(s,i){if(s!==cur.s)ui={scr:{},it:{}};else if(i!==cur.i)ui.it={};cur.s=s;cur.i=i;const sc=screensOf(cur.n)[s];ST[cur.n].pos={id:sc.id,i};persist(cur.n);drawLesson()}
+function go(s,i){if(s!==cur.s)ui={scr:{},it:{}};else if(i!==cur.i)ui.it={};cur.s=s;cur.i=i;const sc=screensOf(cur.n)[s];ST[cur.n].pos={id:sc.id,i};persist(cur.n);drawLesson();pushLive()}
 function next(){const scs=screensOf(cur.n);const n=nItems(scs[cur.s]);if(cur.i<n-1)go(cur.s,cur.i+1);else if(cur.s<scs.length-1)go(cur.s+1,0)}
 function back(){const scs=screensOf(cur.n);if(cur.i>0)go(cur.s,cur.i-1);else if(cur.s>0)go(cur.s-1,nItems(scs[cur.s-1])-1)}
 function curSc(){return screensOf(cur.n)[cur.s]}
@@ -482,7 +730,6 @@ function store(v,i){const sc=curSc();const R=ST[cur.n].recs;const r=R[sc.id]||(R
 function record(v){store(v);next()}
 function recVal(){const R=ST[cur.n].recs;const sc=curSc();return R[sc.id]?R[sc.id][cur.i]:undefined}
 
-// Quick-score helper for hands-on multi-item screens (e.g. Snap Trains) so auto-ladders still fire
 function ruleThrFor(n,sc){
   const L=LES(n);
   const r=L&&L.rules&&L.rules.find(x=>x.of&&x.of.includes(sc.id));
@@ -501,22 +748,29 @@ function quickScoreScreen(pass){
   }
   R._t=Date.now();persist(cur.n);
   const scs=screensOf(cur.n);
-  if(cur.s<scs.length-1)go(cur.s+1,0);else drawLesson();
+  if(cur.s<scs.length-1)go(cur.s+1,0);else{drawLesson();pushLive()}
 }
 
 // ---------- block timers
 const TM={};let tmEls=null;
 function tmFor(b){const blk=D.blocks[b];let t=TM[cur.n];if(!t||t.b!==b){t=TM[cur.n]={b,total:blk[1]*60000,left:blk[1]*60000,run:false,last:0}}return t}
 function fmt(ms){const s=Math.ceil(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
-function tmPaint(){if(!tmEls||!cur)return;const t=TM[cur.n];if(!t)return;tmEls.btn.textContent=t.left<=0?'Time: finish this one':(t.run?'⏸ ':'⏱ ')+fmt(t.left);tmEls.btn.classList.toggle('run',t.run);tmEls.bar.style.width=(100*(1-t.left/t.total))+'%'}
-function tmToggle(){const t=TM[cur.n];if(!t)return;if(t.left<=0){t.left=t.total;t.run=false}else{t.run=!t.run;t.last=Date.now()}tmPaint()}
+function tmPaint(){if(!tmEls||!cur)return;const t=TM[cur.n];if(!t)return;if(tmEls.btn){tmEls.btn.textContent=t.left<=0?'Time: finish this one':(t.run?'⏸ ':'⏱ ')+fmt(t.left);tmEls.btn.classList.toggle('run',t.run)}if(tmEls.bar)tmEls.bar.style.width=(100*(1-t.left/t.total))+'%'}
+function tmToggle(){const t=TM[cur.n];if(!t)return;if(t.left<=0){t.left=t.total;t.run=false}else{t.run=!t.run;t.last=Date.now()}tmPaint();pushLive()}
 setInterval(()=>{const now=Date.now();for(const t of Object.values(TM)){if(t.run){t.left-=now-t.last;t.last=now;if(t.left<=0){t.left=0;t.run=false}}}tmPaint()},500);
 
 // ---------- kid renderers
 const PAT={1:[[.5,.5]],2:[[.3,.3],[.7,.7]],3:[[.25,.25],[.5,.5],[.75,.75]],4:[[.3,.3],[.7,.3],[.3,.7],[.7,.7]],5:[[.26,.26],[.74,.26],[.5,.5],[.26,.74],[.74,.74]],6:[[.28,.22],[.72,.22],[.28,.5],[.72,.5],[.28,.78],[.72,.78]]};
 function frameGrid(cells){const g=el('div',{class:'frame f10'});for(let j=0;j<10;j++){const c=el('div',{class:'cell'});if(cells[j])c.append(el('span',{class:'dot '+cells[j]}));g.append(c)}return g}
 function clearBtn(fn,label){return el('button',{class:'mini',onclick:fn},label||'Clear')}
-function cheerThenNext(btn,ok){btn.classList.remove('cheer');void btn.offsetWidth;btn.classList.add('cheer');const sc=curSc();const i=cur.i,s=cur.s;if(ui.it.done)return;ui.it.done=true;store(ok?1:0,i);paintDots();setTimeout(()=>{if(!cur||cur.s!==s||cur.i!==i)return;if(i<nItems(sc)-1)go(s,i+1);else{ui.scr.fin=true;drawLesson()}},700)}
+function cheerThenNext(btn,ok,idx){
+  btn.classList.remove('cheer');void btn.offsetWidth;btn.classList.add('cheer');
+  const sc=curSc();const i=cur.i,s=cur.s;if(ui.it.done)return;ui.it.done=true;
+  const now=Date.now();ui.it.cheerAt=now;ui.it.cheerIdx=idx;ui.it.cheerOk=ok?1:0;
+  store(ok?1:0,i);paintDots();
+  if(ROLE==='kid'){pushLive({kidMark:{scId:sc.id,item:i,ok:ok?1:0,at:now}})}
+  setTimeout(()=>{if(!cur||cur.s!==s||cur.i!==i)return;if(i<nItems(sc)-1)go(s,i+1);else{ui.scr.fin=true;drawLesson();pushLive()}},700);
+}
 function pad(box,opts){
   const S=ui.it;S.strokes=S.strokes||[];
   const cv=el('canvas',{class:'pad'});box.append(cv);
@@ -525,11 +779,13 @@ function pad(box,opts){
   function redraw(){ctx.clearRect(0,0,w,h);ctx.lineCap='round';ctx.lineJoin='round';for(const s of S.strokes){ctx.strokeStyle=s.c;ctx.lineWidth=lw();ctx.beginPath();s.p.forEach(([x,y],j)=>j?ctx.lineTo(x*w,y*h):ctx.moveTo(x*w,y*h));if(s.p.length===1)ctx.lineTo(s.p[0][0]*w+0.5,s.p[0][1]*h);ctx.stroke()}}
   function size(){const r=cv.getBoundingClientRect();if(!r.width)return;const dpr=window.devicePixelRatio||1;w=r.width;h=r.height;cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);redraw()}
   const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/w,(e.clientY-r.top)/h]};
-  cv.addEventListener('pointerdown',e=>{if(!e.isPrimary)return;e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}live={c:opts.color(),p:[pt(e)]};S.strokes.push(live);redraw()});
-  cv.addEventListener('pointermove',e=>{if(!live||!e.isPrimary)return;const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];for(const ev of evs)live.p.push(pt(ev));redraw()});
-  const end=()=>{live=null};cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+  cv.addEventListener('pointerdown',e=>{if(!e.isPrimary||ROLE==='tv')return;e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}live={c:opts.color(),p:[pt(e)]};S.strokes.push(live);redraw();pushStrokesThrottled()});
+  cv.addEventListener('pointermove',e=>{if(!live||!e.isPrimary||ROLE==='tv')return;const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];for(const ev of evs)live.p.push(pt(ev));redraw();pushStrokesThrottled()});
+  const end=()=>{if(!live)return;live=null;pushLive()};cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
   if('ResizeObserver' in window)new ResizeObserver(size).observe(cv);else requestAnimationFrame(size);
-  return{clear(){S.strokes.length=0;redraw()}};
+  const api={clear(){S.strokes.length=0;redraw();pushLive()},redraw};
+  padApi=api;
+  return api;
 }
 const C='M68 68 A24 24 0 1 0 68 102';
 const BUMP='Q40 62 54 62 A24 24 0 0 1 54 110 Q40 110 34 100';
@@ -560,7 +816,7 @@ const TENS=['ten','twenty','thirty','forty','fifty','sixty','seventy','eighty','
 function cntGet(sc){const R=ST[cur.n].recs;const c=R['cnt:'+sc.id]||{};return{n:Math.max(0,Math.min(100,(+c.n)|0)),sl:Array.isArray(c.sl)?c.sl.filter(x=>typeof x==='number'):[]}}
 function hRows(goal,n){return Math.min(10,Math.max(Math.ceil(goal/10)+(goal<100?1:0),Math.ceil(Math.min(n+1,100)/10)))}
 function cntBump(sc){const cc=cntGet(sc);if(cc.n<100)cntSet(sc,cc.n+1,cc.sl)}
-function cntSet(sc,n,sl){const R=ST[cur.n].recs;R['cnt:'+sc.id]={n:Math.max(0,Math.min(100,n)),sl:sl.slice()};R._t=Date.now();persist(cur.n);hPaint(sc)}
+function cntSet(sc,n,sl){const R=ST[cur.n].recs;R['cnt:'+sc.id]={n:Math.max(0,Math.min(100,n)),sl:sl.slice()};R._t=Date.now();persist(cur.n);hPaint(sc);pushLive()}
 function hMsg(goal,n){const nx=n+1;return n>=100?'⭐ 100! All the way! ⭐':n>=goal?['⭐ ',el('b',{},String(n)),' ⭐  keep going?']:n%10===9?['Next ten: ',el('b',{},String(nx)),' '+TENS[nx/10-1]]:n?['Counted to ',el('b',{},String(n))]:'Tap anywhere for each number'}
 function hFill(sc){const H=ui.it.h;if(!H)return;const goal=sc.goal||100;const c=cntGet(sc),n=c.n,sl=c.sl,nx=n+1;
   H.cells.forEach((d,j)=>{const v=j+1;d.className='hc'+(v<=n?' f':'')+(v%10===0?' ten':'')+(sl.includes(v)?' sl':'')+(v===goal&&goal<100?' goal':'')+(v===nx&&n<100?' nx':'')});
@@ -569,24 +825,24 @@ function hBtns(sc){const c=cntGet(sc),n=c.n,nx=Math.min(n+1,100);const g=id=>doc
   if(p){p.textContent='+1 ('+nx+')';p.disabled=n>=100}if(s){s.textContent='Slipped on '+nx;s.disabled=n>=100}if(m)m.disabled=n<=0;if(r)r.disabled=n<=0}
 function hPaint(sc){const H=ui.it.h;const c=cntGet(sc);if(!H||!H.board.isConnected||hRows(sc.goal||100,c.n)!==H.rows)drawKid();else hFill(sc);hBtns(sc)}
 const K={
-  start(){return el('div',{class:'center col'},el('div',{class:'pic'},'⭐'),el('div',{class:'k cap',style:'font-size:13cqmin'},'Lesson '+cur.n),el('div',{class:'k cap muted'},'Ready?'))},
+  start(){return el('div',{class:'center col'},el('div',{class:'pic'},'⭐'),el('div',{class:'k cap',style:'font-size:13cqmin'},D.name+' · Lesson '+cur.n),el('div',{class:'k cap muted'},'Ready?'))},
   end(){return el('div',{class:'center col'},el('div',{class:'pic'},'\u{1F389}'),el('div',{class:'k cap',style:'font-size:13cqmin'},'All done!'),el('div',{class:'k cap muted'},'Great work today.'))},
   cards(sc,it){return el('div',{class:'center col'},sc.showpic&&it.pic?el('div',{class:'pic'},it.pic):null,el('div',{class:'k big'+(sc.word?' wd':sc.showpic?' withpic':'')},it.t))},
   heart(sc,it){return el('div',{class:'center'},el('div',{class:'k word'},[...it.w].map((ch,j)=>el('span',{class:it.h.includes(j)?'hl':null},ch))))},
   robot(sc){const n=nItems(sc);return el('div',{class:'center col'},el('div',{class:'pic'},'\u{1F916}'),el('div',{class:'k cap'},'Word '+(cur.i+1)+' of '+n),el('div',{class:'claps robot-dots'},Array.from({length:n},(_,j)=>el('span',{class:'dot '+(j<cur.i?'b':j===cur.i?'':'ghost')}))))},
   build(sc,w){const S=sc.id.startsWith('dict')?ui.it:ui.scr;if(!S.slots)S.slots=Array(3).fill('');
     const row=el('div',{class:'tiles'});
-    const draw=()=>row.replaceChildren(...S.slots.map((ch,j)=>el('button',{class:'tile k slot'+(ch?'':' empty'),'aria-label':ch?'Take out '+ch:'Empty',onclick:()=>{S.slots[j]='';draw()}},ch||'')));
+    const draw=()=>row.replaceChildren(...S.slots.map((ch,j)=>el('button',{class:'tile k slot'+(ch?'':' empty'),'aria-label':ch?'Take out '+ch:'Empty',onclick:()=>{S.slots[j]='';draw();pushLive()}},ch||'')));
     draw();
-    const tray=el('div',{class:'tray'},[...new Set(sc.tiles)].map(ch=>el('button',{class:'tile k small',onclick:()=>{const j=S.slots.indexOf('');if(j<0)return;S.slots[j]=ch;draw()}},ch)));
-    return el('div',{class:'center col'},clearBtn(()=>{S.slots=S.slots.map(()=>'');draw()}),row,tray)},
+    const tray=el('div',{class:'tray'},[...new Set(sc.tiles)].map(ch=>el('button',{class:'tile k small',onclick:()=>{const j=S.slots.indexOf('');if(j<0)return;S.slots[j]=ch;draw();pushLive()}},ch)));
+    return el('div',{class:'center col'},clearBtn(()=>{S.slots=S.slots.map(()=>'');draw();pushLive()}),row,tray)},
   sort(sc,it){if(ui.scr.fin&&cur.i===nItems(sc)-1)return el('div',{class:'center col'},el('div',{class:'pic'},'⭐'),el('div',{class:'k cap'},'All sorted!'));
-    const bins=el('div',{class:'bins'},sc.bins.map((b,j)=>{const btn=el('button',{class:'bin','aria-label':b.t,onclick:()=>cheerThenNext(btn,j===it.bin)},b.pic?el('span',{class:'be'},b.pic):el('span',{class:'k bt'},b.t));return btn}));
+    const bins=el('div',{class:'bins'},sc.bins.map((b,j)=>{const btn=el('button',{class:'bin','aria-label':b.t,onclick:()=>cheerThenNext(btn,j===it.bin,j)},b.pic?el('span',{class:'be'},b.pic):el('span',{class:'k bt'},b.t));return btn}));
     return el('div',{class:'center col'},el('div',{class:'sortpic'},it.pic),sc.nocap?null:el('div',{class:'k sortw'},it.w),bins)},
   find(sc,it){if(ui.scr.fin&&cur.i===nItems(sc)-1)return el('div',{class:'center col'},el('div',{class:'pic'},'⭐'),el('div',{class:'k cap'},'Great looking!'));
     const order=[['circle','square','triangle'],['triangle','circle','square'],['square','triangle','circle']][cur.i%3];
     const draw=n=>{const s=svg('svg',{viewBox:'0 0 100 100'});if(n==='circle')s.append(svg('circle',{cx:50,cy:50,r:44,fill:'var(--d1)'}));else if(n==='square')s.append(svg('rect',{x:8,y:8,width:84,height:84,rx:4,fill:'var(--d2)'}));else s.append(svg('polygon',{points:'50,6 95,92 5,92',fill:'var(--d3)'}));return s};
-    return el('div',{class:'center col'},el('div',{class:'shapes'},order.map(n=>{const b=el('button',{class:'shp','aria-label':n,onclick:()=>cheerThenNext(b,n===it)},draw(n));return b})))},
+    return el('div',{class:'center col'},el('div',{class:'shapes'},order.map((n,j)=>{const b=el('button',{class:'shp','aria-label':n,onclick:()=>cheerThenNext(b,n===it,j)},draw(n));return b})))},
   ladder(sc,line){return ladderView(line)},
   page(sc){if(ui.it.lad)return ladderView(itemsOf(sc)[cur.i]);
     return el('div',{class:'center col'},el('div',{class:'k pagebox'},itemsOf(sc).map((line,j)=>el('div',{class:'pline'+(j===cur.i?' cur':j<cur.i?' done':'')},words(line)))))},
@@ -595,8 +851,10 @@ const K={
   partner(sc,it){const S=ui.it;const cells=Array.from({length:10},(_,j)=>j<it?' ':S.rev?'b ghost':'');
     return el('div',{class:'center col'},frameGrid(cells),el('div',{class:'k cap',style:S.rev?null:'visibility:hidden'},it+' and '+(10-it)+' make 10'))},
   dots(sc,n){const S=ui.it;const card=el('div',{class:'dotcard'});let btn;
-    const show=()=>{card.replaceChildren(...PAT[n].map(([x,y])=>el('span',{class:'dot abs',style:'left:'+x*100+'%;top:'+y*100+'%'})));btn.disabled=true;clearTimeout(S.t);S.t=setTimeout(()=>{card.replaceChildren();btn.disabled=false},2000)};
-    btn=el('button',{class:'kbtn',onclick:show},'Flash');return el('div',{class:'center col'},card,btn)},
+    const show=()=>{card.replaceChildren(...PAT[n].map(([x,y])=>el('span',{class:'dot abs',style:'left:'+x*100+'%;top:'+y*100+'%'})));if(btn)btn.disabled=true;clearTimeout(S.t);S.t=setTimeout(()=>{card.replaceChildren();if(btn)btn.disabled=false},2000)};
+    S.triggerFlash=show;
+    btn=el('button',{class:'kbtn',onclick:()=>{S.flashAt=Date.now();show();pushLive()}},'Flash');
+    return el('div',{class:'center col'},card,btn)},
   hundred(sc){const goal=sc.goal||100;const rows=hRows(goal,cntGet(sc).n);
     const g=el('div',{class:'hgrid',style:'grid-template-rows:repeat('+rows+',minmax(0,1fr));font-size:16px;font-size:min(3.4cqw,'+(42/rows).toFixed(1)+'cqh)'});const cells=[];
     for(let v=1;v<=rows*10;v++){const d=el('div',{class:'hc'},v);cells.push(d);g.append(d)}
@@ -604,14 +862,14 @@ const K={
     const board=el('div',{class:'hboard k',role:'button',tabindex:'0','aria-label':'Count one more',onclick:()=>cntBump(sc),onkeydown:e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();cntBump(sc)}}},g,now);
     ui.it.h={board,cells,now,rows};hFill(sc);return board},
   count(sc,[e,n]){const S=ui.it;S.c=S.c||0;S.m=S.m||{};const wrap=el('div',{class:'counts'});
-    for(let j=0;j<n;j++){const b=el('button',{class:'obj'+(S.m[j]?' done':''),'aria-label':'Count',onclick:()=>{if(S.m[j])return;S.c++;S.m[j]=S.c;drawKid()}},e,S.m[j]?el('span',{class:'badge'},S.m[j]):null);wrap.append(b)}
-    return el('div',{class:'center col'},clearBtn(()=>{S.c=0;S.m={};drawKid()},'Start over'),wrap)},
+    for(let j=0;j<n;j++){const b=el('button',{class:'obj'+(S.m[j]?' done':''),'aria-label':'Count',onclick:()=>{if(S.m[j])return;S.c++;S.m[j]=S.c;drawKid();pushLive()}},e,S.m[j]?el('span',{class:'badge'},S.m[j]):null);wrap.append(b)}
+    return el('div',{class:'center col'},clearBtn(()=>{S.c=0;S.m={};drawKid();pushLive()},'Start over'),wrap)},
   story(sc,it){const p=ui.it.p||0;const [ea,na]=it.a,[eb,nb]=it.b;const row=el('div',{class:'srow'});
     for(let j=0;j<na;j++)row.append(el('span',{class:'se'},ea));
     if(p>=1)for(let j=0;j<nb;j++)row.append(el('span',{class:'se new'},eb));
     return el('div',{class:'center col'},el('p',{class:'k stxt'+(p>=1?' dim':'')},it.s1),p>=1?el('p',{class:'k stxt'},it.s2):null,row,p>=2?el('div',{class:'k cap'},'How many in all?'):null)},
   clap(sc,[e,w,n]){const S=ui.it;S.k=S.k||0;
-    return el('div',{class:'center col'},clearBtn(()=>{S.k=0;drawKid()},'Start over'),el('div',{class:'pic sm'},e),el('div',{class:'k cap'},w),el('div',{class:'claps'},Array.from({length:S.k},()=>el('span',{class:'dot c'}))),el('button',{class:'kbtn',onclick:()=>{if(S.k>=6)return;S.k++;drawKid()}},'\u{1F44F} Clap'))},
+    return el('div',{class:'center col'},clearBtn(()=>{S.k=0;drawKid();pushLive()},'Start over'),el('div',{class:'pic sm'},e),el('div',{class:'k cap'},w),el('div',{class:'claps'},Array.from({length:S.k},()=>el('span',{class:'dot c'}))),el('button',{class:'kbtn',onclick:()=>{if(S.k>=6)return;S.k++;drawKid();pushLive()}},'\u{1F44F} Clap'))},
   trace(sc,g){const box=el('div',{class:'padbox glyph'},guideSvg(g));const Pd=pad(box,{width:0.07,color:()=>'#2F6FEB'});
     return el('div',{class:'center'},clearBtn(()=>Pd.clear()),box)},
   draw(sc){const S=ui.scr;const ink=getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()||'#1F2430';S.col=S.col||ink;const box=el('div',{class:'padbox full'});const Pd=pad(box,{width:0.018,color:()=>S.col});
@@ -621,7 +879,7 @@ const K={
     return el('div',{class:'center',style:'padding:0'},box,pal,clearBtn(()=>Pd.clear()),sc.scribe?el('div',{class:'k scribe-out',id:'scribe-out'},R['n:'+sc.id]||''):null)},
   snap(sc,n){const S=ui.it;const W=ui.scr.ways||(ui.scr.ways={});const f=W[n]||[];
     const row=el('div',{class:'train'});
-    for(let j=0;j<n;j++){if(j>0){const c=j;row.append(el('button',{class:'gap'+(S.cut===c?' cut':''),'aria-label':'Snap here',onclick:()=>{S.cut=c;S.show=false;const ff=W[n]||(W[n]=[]);if(!ff.includes(c))ff.push(c);drawLesson()}}))}row.append(el('span',{class:'cube'+(S.cut!=null&&j>=S.cut?' b':'')}))}
+    for(let j=0;j<n;j++){if(j>0){const c=j;row.append(el('button',{class:'gap'+(S.cut===c?' cut':''),'aria-label':'Snap here',onclick:()=>{S.cut=c;S.show=false;const ff=W[n]||(W[n]=[]);if(!ff.includes(c))ff.push(c);drawLesson();pushLive()}}))}row.append(el('span',{class:'cube'+(S.cut!=null&&j>=S.cut?' b':'')}))}
     const cap=S.cut!=null&&S.show?el('div',{class:'k cap'},S.cut+' and '+(n-S.cut)+' make '+n):el('div',{class:'k cap muted'},S.cut==null?'Tap a gap to snap the train':'Say the two parts!');
     const ways=el('div',{class:'k ways'},f.length?'Ways we found: '+f.slice().sort((a,b)=>a-b).map(c=>c+' and '+(n-c)).join(' · '):' ');
     return el('div',{class:'center col'},el('div',{class:'k cap'},n+' in the train'),row,cap,ways)},
@@ -646,28 +904,57 @@ function answer(sc,it){
   return null;
 }
 function extra(sc){const S=ui.it;
-  if(sc.kind==='partner')return el('button',{onclick:()=>{S.rev=!S.rev;drawLesson()}},S.rev?'Hide answer':'Show answer');
-  if(sc.kind==='snap')return el('button',{disabled:ui.it.cut==null,onclick:()=>{S.show=!S.show;drawLesson()}},S.show?'Hide parts':'Show parts');
-  if(sc.kind==='cup')return el('button',{onclick:()=>{S.rev=!S.rev;drawLesson()}},S.rev?'Cup back':'Lift the cup');
-  if(sc.kind==='story')return el('button',{disabled:(S.p||0)>=2,onclick:()=>{S.p=Math.min(2,(S.p||0)+1);drawLesson()}},'Next part');
-  if(sc.kind==='ladder'||(sc.kind==='page'&&S.lad)){const n=(itemsOf(sc)[cur.i]).split(' ').length;return el('button',{disabled:(S.k||1)>=n,onclick:()=>{S.k=Math.min(n,(S.k||1)+1);drawLesson()}},'Next word')}
-  if(sc.kind==='page')return el('button',{onclick:()=>{S.lad=true;S.k=1;drawLesson()}},'Ladder this one');
+  if(sc.kind==='dots'&&ROLE==='parent')return el('button',{class:'nx',onclick:()=>{S.flashAt=Date.now();pushLive()}},'⚡ Flash on iPad & TV');
+  if(sc.kind==='partner')return el('button',{onclick:()=>{S.rev=!S.rev;drawLesson();pushLive()}},S.rev?'Hide answer':'Show answer');
+  if(sc.kind==='snap')return el('button',{disabled:ui.it.cut==null,onclick:()=>{S.show=!S.show;drawLesson();pushLive()}},S.show?'Hide parts':'Show parts');
+  if(sc.kind==='cup')return el('button',{onclick:()=>{S.rev=!S.rev;drawLesson();pushLive()}},S.rev?'Cup back':'Lift the cup');
+  if(sc.kind==='story')return el('button',{disabled:(S.p||0)>=2,onclick:()=>{S.p=Math.min(2,(S.p||0)+1);drawLesson();pushLive()}},'Next part');
+  if(sc.kind==='ladder'||(sc.kind==='page'&&S.lad)){const n=(itemsOf(sc)[cur.i]).split(' ').length;return el('button',{disabled:(S.k||1)>=n,onclick:()=>{S.k=Math.min(n,(S.k||1)+1);drawLesson();pushLive()}},'Next word')}
+  if(sc.kind==='page')return el('button',{onclick:()=>{S.lad=true;S.k=1;drawLesson();pushLive()}},'Ladder this one');
   if(sc.kind==='hundred'){const c=cntGet(sc),n=c.n,nx=Math.min(n+1,100);return [el('button',{class:'nx',id:'h-plus',disabled:n>=100,onclick:()=>cntBump(sc)},'+1 ('+nx+')'),el('button',{id:'h-slip',disabled:n>=100,onclick:()=>{const c=cntGet(sc),x=Math.min(c.n+1,100);if(c.n<100)cntSet(sc,c.n,c.sl.includes(x)?c.sl:c.sl.concat(x))}},'Slipped on '+nx),el('button',{id:'h-minus',disabled:n<=0,onclick:()=>{const c=cntGet(sc);if(c.n>0)cntSet(sc,c.n-1,c.sl.filter(x=>x<c.n))}},'−1'),el('button',{id:'h-reset',disabled:n<=0,onclick:()=>cntSet(sc,0,[])},'Start over')]}
   return null}
+function parentPreview(sc,it){
+  if(ROLE!=='parent')return null;
+  let main='', sub='';
+  if(sc.kind==='start'){main=D.name+' · Lesson '+cur.n;sub='iPad & TV are showing the Ready screen'}
+  else if(sc.kind==='end'){main='All done! 🎉';sub='iPad & TV are showing the celebration screen'}
+  else if(sc.kind==='cards'||sc.kind==='heart'){main=it&&(it.t||it.w)||'';sub='Showing on iPad & TV'}
+  else if(sc.kind==='robot'){main='🤖 '+it;sub='Word '+(cur.i+1)+' of '+nItems(sc)+' (no letters shown to kid)'}
+  else if(sc.kind==='build'){const S=sc.id.startsWith('dict')?ui.it:ui.scr;const sl=(S.slots||['','','']).map(x=>x||'_').join(' ');main='Target: '+it;sub='On iPad tiles: '+sl}
+  else if(sc.kind==='ladder'){main=it;sub='Words shown: '+(ui.it.k||1)+' of '+it.split(' ').length}
+  else if(sc.kind==='page'){main=itemsOf(sc)[cur.i];sub=ui.it.lad?'Laddering ('+(ui.it.k||1)+' words)':'Highlighted line on iPad & TV'}
+  else if(sc.kind==='snap'){const f=(ui.scr.ways||{})[it]||[];main='Train of '+it+(ui.it.cut!=null?' → cut '+ui.it.cut+' + '+(it-ui.it.cut):'');sub=f.length?'Ways found: '+f.map(c=>c+'+'+(it-c)).join(', '):'Waiting for kid to snap on iPad'}
+  else if(sc.kind==='partner'){main=it+' + '+(10-it)+' = 10';sub=ui.it.rev?'Answer shown':'Answer hidden'}
+  else if(sc.kind==='dots'){main=it+' dot'+(it===1?'':'s');sub='Tap Flash on iPad & TV to show for 2s'}
+  else if(sc.kind==='hundred'){const c=cntGet(sc);main='Counted to '+c.n+' / '+(sc.goal||100);sub=c.sl.length?'Slips: '+c.sl.join(', '):'No slips yet'}
+  else if(sc.kind==='sort'){main=(it.pic||'')+' '+it.w+' → '+sc.bins[it.bin].t;sub='Kid taps a bin on iPad (records automatically)'}
+  else if(sc.kind==='find'){main='Find: '+it;sub='Kid taps shape on iPad (records automatically)'}
+  else if(sc.kind==='count'){main=it[0]+' × '+it[1];sub='Tapped on iPad: '+(ui.it.c||0)+' of '+it[1]}
+  else if(sc.kind==='story'){main=it.s1+' '+it.s2;sub='Part '+((ui.it.p||0)+1)+' of 3 · Answer: '+(it.a[1]+it.b[1])}
+  else if(sc.kind==='clap'){main=it[1]+' ('+it[2]+' claps)';sub='Kid clapped: '+(ui.it.k||0)}
+  else if(sc.kind==='trace'){main='Trace: '+(GNAME[it]||it);sub='Strokes on iPad: '+((ui.it.strokes||[]).length)}
+  else if(sc.kind==='draw'){main='Drawing board';sub='Strokes on iPad: '+((ui.it.strokes||[]).length)}
+  else if(sc.kind==='note'){main=(it.big||'')+' '+(it.sub||'');sub=it.m||''}
+  return el('div',{class:'p-preview'},el('div',{class:'pttl'},'Live on iPad & TV'),el('div',{class:'pval'},main),sub?el('div',{class:'pmeta'},sub):null);
+}
 let kidEl=null,dotsEl=null;
 function paintDots(){if(!dotsEl)return;const sc=curSc();const R=ST[cur.n].recs[sc.id]||{};[...dotsEl.children].forEach((d,j)=>d.classList.toggle('f',R[j]!=null))}
-function drawKid(){const sc=curSc();const it=itemsOf(sc)?itemsOf(sc)[cur.i]:null;
+function drawKid(){padApi=null;const sc=curSc();const it=itemsOf(sc)?itemsOf(sc)[cur.i]:null;
   const kids=[K[sc.kind](sc,it)];
   if(sc.mk&&nItems(sc)>0){dotsEl=el('div',{class:'pdots','aria-hidden':'true'},Array.from({length:nItems(sc)},()=>el('span',{class:'pd'})));kids.push(dotsEl)}else dotsEl=null;
   if(sc.turn)kids.push(el('div',{class:'k turnb'},'Your turn!'));
   kids.push(tmEls?tmEls.bar:null);
   kidEl.replaceChildren(...kids.filter(Boolean));paintDots()}
 function topBar(n,here){
-  const home=el('a',{class:'home-link',href:'../../index.html'},'‹ Kids');
+  const home=el('a',{class:'home-link',href:'../../index.html'+roleQS()},'‹ Kids');
   const title=el('div',{class:'ttl'},D.name+(n?' · Lesson '+n:''));
   const t=[['lessons','All lessons']];if(n)t.push(['l'+n,'Have ready'],['l'+n+'-go','Lesson'],['l'+n+'-results','Results']);
   const tabs=el('div',{class:'tabs'},t.map(([h,lab])=>el('button',{class:'tab'+(here===h?' on':''),'aria-pressed':here===h?'true':'false',onclick:()=>nav(h)},lab)));
-  return el('header',{class:'top'},home,title,tabs,el('span',{class:'savest'+(dbState==='ok'?' ok':(dbState==='err'||dbState==='queued'?' warn':'')),id:'savest'},DBL[dbState]||DBL.local))}
+  const trackSw=ROLE==='parent'?el('div',{class:'track-sw'},
+    [['fg','FG'],['k','K'],['y','3']].map(([k,lab])=>el('a',{class:k===D.kid?'on':null,href:'../'+TRACK_DIRS[k]+'/index.html?role=parent'},lab))
+  ):null;
+  const livePill=ROLE!=='solo'?el('span',{id:'live-pill',class:'role-pill '+(liveStatus==='ok'?'live':'off')},liveStatus==='ok'?'Live: '+ROLE:'Live: '+liveStatus):null;
+  return el('header',{class:'top'},home,title,trackSw,tabs,livePill,el('span',{class:'savest'+(dbState==='ok'?' ok':(dbState==='err'||dbState==='queued'?' warn':'')),id:'savest'},DBL[dbState]||DBL.local))}
 function optLabel(s,v){const o=s.opts.find(x=>x[0]===v);return o?o[1]:v}
 function swNotes(n){return LES(n).switches.map(s=>'Today: '+optLabel(s,swVal(n,s.id))+'.').join(' ')}
 function drawLesson(){
@@ -682,11 +969,11 @@ function drawLesson(){
     cue=sc.cue;if(sc.kind==='ladder'&&ui.scr.echo)cue='Echo: you read the whole sentence first, then your child reads it back. '+cue;
     const a=answer(sc,it);if(a){const row=el('div',{class:'arow'});const on=e=>{if(e)e.preventDefault();row.classList.add('on')},off=()=>row.classList.remove('on');row.append(el('button',{class:'peek','aria-label':'Hold to see the answer',onpointerdown:on,onpointerup:off,onpointercancel:off,onpointerleave:off,oncontextmenu:e=>e.preventDefault(),onkeydown:e=>{if(e.key===' '||e.key==='Enter')on()},onkeyup:off},'Peek'),el('p',{class:'ans'},a));ans=row}}
   const stopBtn=!first&&!last?el('button',{class:'tog',onclick:()=>{ST[n].recs._paused=Date.now();persist(n);nav('l'+n+'-results')}},'End early'):null;
-  const tog=el('button',{class:'tog',onclick:()=>{collapsed=!collapsed;LS.set('collapsed',collapsed);drawLesson()}},collapsed?'Show cues':'Hide cues');
+  const tog=ROLE==='parent'?null:el('button',{class:'tog',onclick:()=>{collapsed=!collapsed;LS.set('collapsed',collapsed);drawLesson()}},collapsed?'Show cues':'Hide cues');
   head.append(stopBtn,tog);
   let scribe=null,echo=null,quickRow=null;
-  if(sc.kind==='draw'&&sc.scribe){const R=ST[n].recs;scribe=el('input',{class:'scribe',type:'text',placeholder:'Type the sentence your child says',value:R['n:'+sc.id]||'',autocomplete:'off',oninput:e=>{const RR=ST[n].recs;RR['n:'+sc.id]=e.target.value;RR._t=Date.now();persist(n);const o=document.getElementById('scribe-out');if(o)o.textContent=e.target.value}})}
-  if(sc.kind==='ladder')echo=el('button',{class:'tog',style:'align-self:flex-start','aria-pressed':ui.scr.echo?'true':'false',onclick:()=>{ui.scr.echo=!ui.scr.echo;ui.it.k=null;drawLesson()}},ui.scr.echo?'Echo is on':'Echo: off');
+  if(sc.kind==='draw'&&sc.scribe){const R=ST[n].recs;scribe=el('input',{class:'scribe',type:'text',placeholder:'Type the sentence your child says',value:R['n:'+sc.id]||'',autocomplete:'off',oninput:e=>{const RR=ST[n].recs;RR['n:'+sc.id]=e.target.value;RR._t=Date.now();persist(n);const o=document.getElementById('scribe-out');if(o)o.textContent=e.target.value;pushLive()}})}
+  if(sc.kind==='ladder')echo=el('button',{class:'tog',style:'align-self:flex-start','aria-pressed':ui.scr.echo?'true':'false',onclick:()=>{ui.scr.echo=!ui.scr.echo;ui.it.k=null;drawLesson();pushLive()}},ui.scr.echo?'Echo is on':'Echo: off');
   if(!first&&!last&&(sc.mk==='got'||sc.mk==='saw')&&ni>=4){
     const thr=ruleThrFor(n,sc);
     quickRow=el('div',{class:'qrow'},
@@ -695,7 +982,7 @@ function drawLesson(){
       el('button',{class:'qbtn',onclick:()=>quickScoreScreen(false)},'Needs repeat (<'+thr+')')
     );
   }
-  const body=el('div',{class:'sbody',hidden:collapsed},el('p',{class:'cue'},cue),ans,scribe,echo,quickRow,first&&L.switches.length?el('button',{class:'tog',style:'align-self:flex-start',onclick:()=>nav('l'+n)},'Check the yellow switches'):null);
+  const body=el('div',{class:'sbody',hidden:ROLE==='parent'?false:collapsed},parentPreview(sc,it),el('p',{class:'cue'},cue),ans,scribe,echo,quickRow,first&&L.switches.length?el('button',{class:'tog',style:'align-self:flex-start',onclick:()=>nav('l'+n)},'Check the yellow switches'):null);
   const v=recVal();
   const LB=sc.mk==='saw'?['Saw it','Counted']:['Got it','Not yet'];
   const marks=(sc.mk==='got'||sc.mk==='saw')?el('div',{class:'marks'},el('button',{class:v===1?'sel':null,onclick:()=>record(1)},LB[0]),el('button',{class:v===0?'sel':null,onclick:()=>record(0)},LB[1])):null;
@@ -703,7 +990,8 @@ function drawLesson(){
   else btns=el('div',{class:'sb'},el('button',{disabled:first,onclick:back},'‹ Back'),extra(sc),marks,el('button',{class:'nx',onclick:next},first?'Start ›':'Next ›'));
   const strip=el('section',{class:'strip','aria-label':'Parent cues'},head,body,btns);
   app.replaceChildren(topBar(n,'l'+n+'-go'),el('div',{class:'view'},kidEl,strip));
-  drawKid();tmPaint();
+  if(ROLE!=='parent')drawKid();
+  tmPaint();
 }
 function marksIn(n){const R=ST[n].recs;let c=0;for(const [k,v] of Object.entries(R)){if(k[0]==='_'||k.includes(':'))continue;if(isObj(v))c+=Object.keys(v).length}return c}
 function totalMarks(n){return LES(n).screens.filter(s=>active(n,s)&&(s.mk==='got'||s.mk==='saw'||s.mk==='quiet')).reduce((a,s)=>a+nItems(s),0)}
@@ -714,7 +1002,7 @@ function drawList(){
     el('div',{class:'hero-top'},el('span',{class:'chip'},nextM?'In progress':'Up next'),el('b',{},'Lesson '+nextN+' · '+nextL.when)),
     el('p',{class:'hero-sub'},nextM?nextM+' of '+nextT+' marked so far — pick up right where you left off.':'Ready to start ('+D.mins+' min · '+nextL.have[0]+').'),
     el('div',{class:'row2',style:'margin-top:0'},
-      el('button',{class:'big-btn',onclick:()=>nav('l'+nextN+'-go')},nextM?'Continue Lesson '+nextN:'Start Lesson '+nextN,el('small',{},nextM?'Resumes at saved screen':'Opens at start screen')),
+      el('button',{class:'big-btn',onclick:()=>nav('l'+nextN+'-go')},nextM?'Continue Lesson '+nextN:'Start Lesson '+nextN,el('small',{},ROLE==='parent'?'Pushes live to iPad & TV':(nextM?'Resumes at saved screen':'Opens at start screen'))),
       el('button',{class:'big-btn alt',onclick:()=>nav('l'+nextN)},'Have ready & switches',el('small',{},nextL.switches.length?nextL.switches.length+' yellow switch'+(nextL.switches.length>1?'es':''):'Prep list'))
     )
   );
@@ -744,7 +1032,7 @@ function drawReady(n){const L=LES(n);
   const sib1=SIB_IDEAS[(n-1)%SIB_IDEAS.length], sib2=SIB_IDEAS[n%SIB_IDEAS.length];
   app.replaceChildren(topBar(n,'l'+n),el('div',{class:'view'},el('div',{class:'scroll'},el('div',{},
     el('h1',{},'Lesson '+n+' · '+L.when),
-    el('p',{class:'muted'},'About '+D.mins+' minutes: '+D.blocks.map(b=>b[0]+' '+b[1]).join(', ')+'. Hand the iPad over at the start screen. The dark strip is yours: cues, Peek, Got it or Not yet, and Next.'),
+    el('p',{class:'muted'},'About '+D.mins+' minutes: '+D.blocks.map(b=>b[0]+' '+b[1]).join(', ')+'.'+(ROLE==='parent'?' Tap Start to push this lesson live to the iPad and Google TV.':' Hand the iPad over at the start screen. The dark strip is yours: cues, Peek, Got it or Not yet, and Next.')),
     el('section',{class:'card'},el('h2',{},'Have ready'),el('ul',{},L.have.map(x=>el('li',{},x))),
       el('div',{class:'sib-box'},el('b',{},'While siblings wait: '),sib1+' · '+sib2+'.'),
       L.switches.map(s=>{const v=swVal(n,s.id);return el('div',{class:'swc'},el('p',{},s.q),el('div',{class:'swopts'},s.opts.map(([val,l])=>el('button',{class:'swb'+(v===val?' on':''),onclick:()=>{ST[n].sw[s.id]=val;persist(n);drawReady(n)}},l))),el('div',{class:'unset'},swWhy(n,s)+(ST[n].sw[s.id]!=null?'':'. Tap to change.')))}),
@@ -772,7 +1060,7 @@ function drawResults(n){const text=resultText(n);const pre=el('div',{class:'pre'
   const copyBtn=el('button',{class:'big-btn',onclick:async()=>{try{await navigator.clipboard.writeText(text);copyBtn.firstChild.textContent='Copied'}catch(e){const r=document.createRange();r.selectNodeContents(pre);const s=getSelection();s.removeAllRanges();s.addRange(r);copyBtn.firstChild.textContent='Selected: tap Copy'}}},'Copy results');
   const clr=el('button',{class:'big-btn alt',onclick:()=>{if(!armed){armed=true;clr.firstChild.textContent='Tap again to clear this lesson';setTimeout(()=>{armed=false;if(clr.isConnected)clr.firstChild.textContent='Start this lesson fresh'},4000);return}ST[n]={recs:{},pos:{},sw:{},updatedAt:Date.now()};persist(n);drawResults(n)}},'Start this lesson fresh');
   const nx=LES(n+1);
-  const syncMsg=syncUrl()?'Results save on this iPad and sync to Google Drive automatically. ':'Results save on this iPad (IndexedDB + localStorage). Connect Google Drive Sync on the Kids home screen to auto-update your Progress Sheet. ';
+  const syncMsg=syncUrl()?'Results save locally and sync to Google Drive automatically. ':'Results save locally (IndexedDB + localStorage). Connect Google Drive Sync on the Kids home screen to auto-update your Progress Sheet. ';
   app.replaceChildren(topBar(n,'l'+n+'-results'),el('div',{class:'view'},el('div',{class:'scroll'},el('div',{},el('h1',{},'Lesson '+n+' results'),
     el('p',{class:'muted'},syncMsg+'The yellow switches in later lessons set themselves from these marks.'),
     pre,el('div',{class:'row2'},copyBtn,nx?el('button',{class:'big-btn',onclick:()=>nav('l'+(n+1))},'Next: Lesson '+(n+1),el('small',{},nx.when)):null,clr)))));
