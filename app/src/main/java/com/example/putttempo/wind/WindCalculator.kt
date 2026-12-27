@@ -82,7 +82,9 @@ object WindCalculator {
         val deltaYards = playsLikeYards - clampedTarget
 
         // Lateral drift: if crosswindFromRightMph > 0 (blowing R->L), ball drifts left, so aim RIGHT (+)
-        val aimOffsetYards = (clampedTarget * crosswindFromRightMph * 0.005).roundToInt()
+        // Round symmetrically away from zero so L->R and R->L crosswinds produce matching offsets.
+        val rawAim = clampedTarget * crosswindFromRightMph * 0.005
+        val aimOffsetYards = if (rawAim >= 0.0) rawAim.roundToInt() else -(-rawAim).roundToInt()
 
         val (label, category) = classifyWind(
             windSpeedMph = weather.windSpeedMph,
