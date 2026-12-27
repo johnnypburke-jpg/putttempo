@@ -45,13 +45,19 @@ A standalone Wear OS 3+ (API 30+) putting metronome built with Kotlin and Jetpac
 
 ### Option 1: Cloud Build via GitHub Actions (No Android Studio Required)
 
-1. Push this repository to GitHub (`main` branch).
+1. Push to `main` on GitHub.
 2. The workflow in `.github/workflows/build-apk.yml` automatically runs unit tests, compiles `PuttTempo.apk`, and publishes it to the **latest** GitHub Release.
-3. Download directly (or link from your Golf Suite site) using:
+3. Download directly (or from Central Depot) using:
    ```text
-   https://github.com/<YOUR_USERNAME>/<YOUR_REPO>/releases/download/latest/PuttTempo.apk
+   https://github.com/johnnypburke-jpg/putttempo/releases/download/latest/PuttTempo.apk
    ```
-   *(You can also trigger a build anytime from the **Actions → Build PuttTempo Wear OS APK → Run workflow** button.)*
+   *(You can also trigger a build anytime from **Actions → Build PuttTempo Wear OS APK → Run workflow**. Note: Option 1 builds the APK in the cloud, but you still sideload it to your watch via Wireless ADB or Wear Installer.)*
+
+### Permissions, Signing & Battery Notes
+
+- **Permissions:** Location (optional, only for Wind Caddie GPS weather), Vibration (haptics), and Wake Lock (keeps tempo ticking while practicing).
+- **Signing:** Debug-signed for personal sideloading (`adb install -r PuttTempo.apk` updates in place without wiping presets).
+- **Battery:** Metronome and Wind Caddie release sensors and wake-locks immediately when stopped or backgrounded.
 
 ### Option 2: Local Build in Android Studio
 
