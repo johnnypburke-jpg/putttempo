@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.math.tanh
 
 class TempoEngine(context: Context) {
 
@@ -31,16 +33,21 @@ class TempoEngine(context: Context) {
         context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
     }
 
-    // Pre-baked low-latency tones: Start (660 Hz), Transition (880 Hz), Impact (1320 Hz)
-    private val toneStart = buildStaticTone(freqHz = 660.0, durationMs = 45)
-    private val toneTop = buildStaticTone(freqHz = 880.0, durationMs = 45)
-    private val toneImpact = buildStaticTone(freqHz = 1320.0, durationMs = 65)
+    // Pre-baked high-projection tones tuned for tiny watch speakers (A5 / D6 / A6)
+    private val toneStart = buildStaticTone(freqHz = 880.0, durationMs = 70)
+    private val toneTop = buildStaticTone(freqHz = 1174.66, durationMs = 70)
+    private val toneImpact = buildStaticTone(freqHz = 1760.0, durationMs = 100)
 
-    // Differentiated haptic pulses
-    private val vibStart = VibrationEffect.createOneShot(30, 110)
-    private val vibTop = VibrationEffect.createOneShot(40, 180)
-    private val vibImpact = VibrationEffect.createOneShot(65, 255)
+    // Max-amplitude haptic pulses differentiated by duration so every beat is felt outdoors
+    private val vibStart = VibrationEffect.createOneShot(55, 255)
+    private val vibTop = VibrationEffect.createOneShot(85, 255)
+    private val vibImpact = VibrationEffect.createOneShot(135, 255)
     private val vibTick = VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+
+    private val alarmAudioAttrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
 
     private var job: Job? = null
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -124,7 +131,7 @@ class TempoEngine(context: Context) {
                 BeatPhase.IMPACT -> vibImpact
                 BeatPhase.IDLE -> return
             }
-            vibrator.vibrate(effect)
+            vibrateStrong(effect)
         }
 
         if (doAudio) {
@@ -135,6 +142,18 @@ class TempoEngine(context: Context) {
                 BeatPhase.IDLE -> return
             }
             playStaticTrack(track)
+        }
+    }
+
+    private fun vibrateStrong(effect: VibrationEffect) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = VibrationAttributes.Builder()
+                .setUsage(VibrationAttributes.USAGE_ALARM)
+                .build()
+            vibrator.vibrate(effect, attrs)
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(effect, alarmAudioAttrs)
         }
     }
 
@@ -154,25 +173,24 @@ class TempoEngine(context: Context) {
         val sampleRate = 44100
         val numSamples = (sampleRate * durationMs) / 1000
         val samples = ShortArray(numSamples)
-        val fadeSamples = (sampleRate * 0.005).toInt().coerceAtMost(numSamples / 2)
+        val attackSamples = (sampleRate * 0.002).toInt().coerceAtMost(numSamples / 4)
+        val releaseSamples = (sampleRate * 0.006).toInt().coerceAtMost(numSamples / 3)
 
         for (i in 0 until numSamples) {
             val env = when {
-                i < fadeSamples -> i.toDouble() / fadeSamples
-                i > numSamples - fadeSamples -> (numSamples - i).toDouble() / fadeSamples
+                i < attackSamples -> i.toDouble() / attackSamples
+                i > numSamples - releaseSamples -> (numSamples - i).toDouble() / releaseSamples
                 else -> 1.0
             }
-            val angle = 2.0 * PI * i * freqHz / sampleRate
-            samples[i] = (sin(angle) * env * Short.MAX_VALUE * 0.85).toInt().toShort()
+            val baseAngle = 2.0 * PI * i * freqHz / sampleRate
+            // Fundamental + 2nd & 3rd harmonics, soft-clipped for high RMS loudness on watch speakers
+            val raw = sin(baseAngle) + 0.45 * sin(2.0 * baseAngle) + 0.25 * sin(3.0 * baseAngle)
+            val shaped = tanh(raw * 1.4)
+            samples[i] = (shaped * env * Short.MAX_VALUE * 0.98).toInt().toShort()
         }
 
         val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
+            .setAudioAttributes(alarmAudioAttrs)
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -185,6 +203,7 @@ class TempoEngine(context: Context) {
             .build()
 
         track.write(samples, 0, samples.size)
+        track.setVolume(AudioTrack.getMaxVolume())
         return track
     }
 }
