@@ -14,7 +14,7 @@ class TempoPreferences(private val context: Context) {
 
     fun load(): TempoSettings {
         val bpmIdx = prefs.getInt(KEY_BPM_IDX, 2).coerceIn(0, BPM_PRESETS.lastIndex)
-        val ratioIdx = prefs.getInt(KEY_RATIO_IDX, 0).coerceIn(0, RATIO_PRESETS.lastIndex)
+        val ratioIdx = prefs.getInt(KEY_RATIO_IDX, 1).coerceIn(0, RATIO_PRESETS.lastIndex)
         val mode = runCatching {
             PracticeMode.valueOf(prefs.getString(KEY_MODE, PracticeMode.STROKE.name)!!)
         }.getOrDefault(PracticeMode.STROKE)

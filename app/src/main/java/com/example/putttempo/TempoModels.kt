@@ -3,7 +3,7 @@ package com.example.putttempo
 import kotlin.math.roundToLong
 
 val BPM_PRESETS = listOf(82, 86, 90, 95, 100, 106, 113, 120, 129)
-val RATIO_PRESETS = listOf(2.0, 2.1, 2.2, 2.3, 2.4)
+val RATIO_PRESETS = listOf(1.5, 2.0, 2.1, 2.2, 2.3, 2.4)
 
 enum class PracticeMode { STROKE, RHYTHM }
 enum class FeedbackMode { HAPTIC, AUDIO, BOTH }
@@ -11,7 +11,7 @@ enum class BeatPhase { IDLE, START, TOP, IMPACT }
 
 data class TempoSettings(
     val bpmIndex: Int = 2, // 90 BPM
-    val ratioIndex: Int = 0, // 2.0:1
+    val ratioIndex: Int = 1, // 2.0:1
     val mode: PracticeMode = PracticeMode.STROKE,
     val feedback: FeedbackMode = FeedbackMode.HAPTIC,
     val strokeDetectionEnabled: Boolean = true

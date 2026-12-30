@@ -211,7 +211,7 @@ private fun PuttTempoApp(
         }
     }
 
-    fun stepBpm(delta: Int, haptic: Boolean = false) {
+    fun stepBpm(delta: Int, haptic: Boolean = true) {
         val nextIdx = (settings.bpmIndex + delta).coerceIn(0, BPM_PRESETS.lastIndex)
         if (nextIdx != settings.bpmIndex) {
             if (haptic) engine.vibrateDetent()
@@ -219,7 +219,7 @@ private fun PuttTempoApp(
         }
     }
 
-    fun stepRatio(delta: Int, haptic: Boolean = false) {
+    fun stepRatio(delta: Int, haptic: Boolean = true) {
         val nextIdx = (settings.ratioIndex + delta).coerceIn(0, RATIO_PRESETS.lastIndex)
         if (nextIdx != settings.ratioIndex) {
             if (haptic) engine.vibrateDetent()
@@ -227,8 +227,14 @@ private fun PuttTempoApp(
         }
     }
 
-    // Request focus so rotating crown / bezel events are delivered immediately
-    LaunchedEffect(Unit) {
+    fun cycleRatio() {
+        val nextIdx = (settings.ratioIndex + 1) % RATIO_PRESETS.size
+        engine.vibrateDetent()
+        updateSettings(settings.copy(ratioIndex = nextIdx))
+    }
+
+    // Request focus initially and whenever rotary target changes so crown/bezel always responds
+    LaunchedEffect(rotaryTarget) {
         focusRequester.requestFocus()
     }
 
@@ -320,7 +326,7 @@ private fun PuttTempoApp(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 // Top: Mode, Feedback & Sensor quick toggles
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -379,19 +385,30 @@ private fun PuttTempoApp(
                 // Middle: BPM Control (tap center to aim crown at BPM)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StepButton("-") { stepBpm(-1) }
+                    StepButton(
+                        symbol = "-",
+                        enabled = settings.bpmIndex > 0,
+                        sizeDp = 36
+                    ) {
+                        rotaryTarget = RotaryTarget.BPM
+                        stepBpm(-1)
+                    }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { rotaryTarget = RotaryTarget.BPM }
+                            .clickable {
+                                rotaryTarget = RotaryTarget.BPM
+                                rotaryAccumPx = 0f
+                                engine.vibrateDetent()
+                            }
                             .padding(horizontal = 6.dp, vertical = 1.dp)
                     ) {
                         Text(
                             text = "${settings.bpm}",
-                            fontSize = 26.sp,
+                            fontSize = 25.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (rotaryTarget == RotaryTarget.BPM) Color.White else Color(0xFFD4D4D8)
                         )
@@ -401,26 +418,67 @@ private fun PuttTempoApp(
                             color = if (rotaryTarget == RotaryTarget.BPM) Color(0xFF38BDF8) else Color(0xFF9CA3AF)
                         )
                     }
-                    StepButton("+") { stepBpm(1) }
+                    StepButton(
+                        symbol = "+",
+                        enabled = settings.bpmIndex < BPM_PRESETS.lastIndex,
+                        sizeDp = 36
+                    ) {
+                        rotaryTarget = RotaryTarget.BPM
+                        stepBpm(1)
+                    }
                 }
 
-                // Ratio Control (tap center to aim crown at Ratio)
+                // Ratio Control (tap -/+, tap center to aim crown or cycle ratio)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StepButton("-") { stepRatio(-1) }
-                    Text(
-                        text = "${settings.ratio}:1",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (rotaryTarget == RotaryTarget.RATIO) Color(0xFF38BDF8) else Color(0xFFE5E7EB),
+                    StepButton(
+                        symbol = "-",
+                        enabled = settings.ratioIndex > 0,
+                        sizeDp = 34
+                    ) {
+                        rotaryTarget = RotaryTarget.RATIO
+                        stepRatio(-1)
+                    }
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { rotaryTarget = RotaryTarget.RATIO }
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
-                    StepButton("+") { stepRatio(1) }
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (rotaryTarget == RotaryTarget.RATIO) Color(0xFF0C4A6E) else Color(0xFF18181B)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (rotaryTarget == RotaryTarget.RATIO) Color(0xFF38BDF8) else Color(0xFF3F3F46),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                if (rotaryTarget == RotaryTarget.RATIO) {
+                                    cycleRatio()
+                                } else {
+                                    rotaryTarget = RotaryTarget.RATIO
+                                    rotaryAccumPx = 0f
+                                    engine.vibrateDetent()
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${settings.ratio}:1",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (rotaryTarget == RotaryTarget.RATIO) Color(0xFF38BDF8) else Color(0xFFE5E7EB)
+                        )
+                    }
+                    StepButton(
+                        symbol = "+",
+                        enabled = settings.ratioIndex < RATIO_PRESETS.lastIndex,
+                        sizeDp = 34
+                    ) {
+                        rotaryTarget = RotaryTarget.RATIO
+                        stepRatio(1)
+                    }
                 }
 
                 // Live Accelerometer Stroke Readout
@@ -505,16 +563,26 @@ private fun StrokeReadout(
 }
 
 @Composable
-private fun StepButton(symbol: String, onClick: () -> Unit) {
+private fun StepButton(
+    symbol: String,
+    enabled: Boolean = true,
+    sizeDp: Int = 34,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
-            .size(28.dp)
+            .size(sizeDp.dp)
             .clip(CircleShape)
-            .background(Color(0xFF27272A))
-            .clickable(onClick = onClick),
+            .background(if (enabled) Color(0xFF27272A) else Color(0xFF18181B))
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text = symbol, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(
+            text = symbol,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (enabled) Color.White else Color(0xFF52525B)
+        )
     }
 }
 
